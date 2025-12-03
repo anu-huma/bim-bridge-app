@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Chat Messages Filter</title>
+    <script
+      src="https://res.cdn.office.net/teams-js/2.22.0/js/MicrosoftTeams.min.js"
+      integrity="sha384-WSG/sWulIv7rel5TnFlH8JTpxl2OxzZh9Lux2mIzBFiTRLFvMBeFv9VURu/3vQdx"
+      crossorigin="anonymous"
+    ></script>
+    <style>
+        body { 
+            font-family: Arial, sans-serif; 
+            margin: 0; 
+            padding: 0;
+            display: flex;
+            height: 100vh;
+        }
+        #app {
+            display: flex;
+            width: 100%;
+            height: 100%;
+        }
+        .tree-panel {
+            width: 250px;
+            background-color: #f0f0f0;
+            padding: 15px;
+            overflow-y: auto;
+            border-right: 1px solid #ddd;
+        }
+        .tree-panel h3 {
+            margin-top: 0;
+            border-bottom: 1px solid #ddd;
+            padding-bottom: 10px;
+        }
+        .type-header {
+            font-weight: bold;
+            margin-top: 10px;
+            margin-bottom: 5px;
+            color: #333;
+        }
+        .tree-item {
+            cursor: pointer;
+            padding: 5px;
+            margin: 2px 0;
+            transition: background-color 0.3s;
+            border-radius: 3px;
+        }
+        .tree-item:hover {
+            background-color: #e0e0e0;
+        }
+        .tree-item.selected {
+            background-color: #0078d4;
+            color: white;
+        }
+        .content-panel {
+            flex-grow: 1;
+            display: flex;
+            flex-direction: column;
+        }
+        .filters { 
+            display: flex; 
+            gap: 10px; 
+            margin: 10px; 
+            padding: 10px;
+            border-bottom: 1px solid #ddd;
+        }
+        .filters select {
+            padding: 8px;
+            border-radius: 3px;
+            border: 1px solid #ddd;
+        }
+        .message-container { 
+            flex-grow: 1;
+            overflow-y: auto;
+            padding: 10px;
+        }
+        .message { 
+            border: 1px solid #ddd; 
+            border-radius: 5px;
+            padding: 10px; 
+            margin-bottom: 10px; 
+            display: flex; 
+            justify-content: space-between; 
+        }
+        .status-completed { background-color: #e6ffe6; }
+        .status-in-progress { background-color: #e6f2ff; }
+        .status-delayed { background-color: #fff2e6; }
+        .status-pending { background-color: #f2f2f2; }
+        .message-info {
+            flex-grow: 1;
+        }
+        .message-meta {
+            flex-shrink: 0;
+            padding-left: 10px;
+            text-align: right;
+        }
+        .message-meta span {
+            display: block;
+            margin-bottom: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <div class="tree-panel">
+            <h3>Elements</h3>
+            <div id="treeContainer"></div>
+        </div>
+        <div class="content-panel">
+            <div class="filters">
+              <label for="senderFilter">Sender:</label>
+              <select id="senderFilter" aria-label="Filter by sender">
+                  <option value="">All Senders</option>
+              </select>
+              <label for="statusFilter">Status:</label>                
+                <select id="statusFilter">
+                    <option value="">All Statuses</option>
+                    <option value="Completed">Completed</option>
+                    <option value="In Progress">In Progress</option>
+                    <option value="Delayed">Delayed</option>
+                    <option value="Pending">Pending</option>
+                </select>
+            </div>
+
+            <div id="messageContainer" class="message-container"></div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Microsoft Teams
+        microsoftTeams.initialize();
+
+        // DOM Elements
+        const senderFilter = document.getElementById('senderFilter');
+        const statusFilter = document.getElementById('statusFilter');
+        const messageContainer = document.getElementById('messageContainer');
+        const treeContainer = document.getElementById('treeContainer');
+
+        // Application State
+        let messages = [];
+        let senders = new Set();
+        let treeData = {};
+        let selectedElement = null;
+
+        // Render Tree
+        function renderTree() {
+            treeContainer.innerHTML = ''; // Clear existing tree
+
+            // Create tree items for each type
+            Object.entries(treeData).forEach(([type, elements]) => {
+                const typeHeader = document.createElement('div');
+                typeHeader.textContent = type;
+                typeHeader.classList.add('type-header');
+                treeContainer.appendChild(typeHeader);
+
+                elements.forEach(elementId => {
+                    const elementItem = document.createElement('div');
+                    elementItem.textContent = elementId;
+                    elementItem.classList.add('tree-item');
+                    elementItem.dataset.id = elementId;
+                    
+                    elementItem.addEventListener('click', () => {
+                        // Remove selected from all items
+                        document.querySelectorAll('.tree-item').forEach(item => 
+                            item.classList.remove('selected')
+                        );
+                        
+                        // If clicking the same element, deselect it
+                        if (selectedElement === elementId) {
+                            selectedElement = null;
+                        } else {
+                            // Add selected to clicked item
+                            elementItem.classList.add('selected');
+                            // Set selected element
+                            selectedElement = elementId;
+                        }
+                        
+                        // Re-render messages
+                        renderMessages();
+                    });
+
+                    treeContainer.appendChild(elementItem);
+                });
+            });
+        }
+
+        // Render Messages
+        function renderMessages() {
+            // Clear previous messages
+            messageContainer.innerHTML = '';
+
+            // Filter messages based on selected filters
+            const filteredMessages = messages.filter(message => {
+                const senderMatch = !senderFilter.value || message.sender === senderFilter.value;
+                const statusMatch = !statusFilter.value || message.status === statusFilter.value;
+                const elementMatch = !selectedElement || message.element == selectedElement;
+                return senderMatch && statusMatch && elementMatch;
+            });
+
+            if (filteredMessages.length === 0) {
+                const noMessages = document.createElement('div');
+                noMessages.textContent = 'No messages match the current filters';
+                noMessages.style.padding = '20px';
+                noMessages.style.textAlign = 'center';
+                noMessages.style.color = '#666';
+                messageContainer.appendChild(noMessages);
+                return;
+            }
+
+            // Render filtered messages
+            filteredMessages.forEach(message => {
+                const messageEl = document.createElement('div');
+                messageEl.classList.add('message');
+                messageEl.classList.add(`status-${message.status.toLowerCase().replace(' ', '-')}`);
+                
+                messageEl.innerHTML = `
+                    <div class="message-info">
+                        <strong>${message.sender}</strong>
+                        <p>${message.text}</p>
+                    </div>
+                    <div class="message-meta">
+                        <span>Status: ${message.status}</span>
+                        <span>Element ID: ${message.element}</span>
+                    </div>
+                `;
+                
+                messageContainer.appendChild(messageEl);
+            });
+        }
+
+        // Populate Filters
+        function populateFilters() {
+            // Clear existing options (except first)
+            while (senderFilter.options.length > 1) {
+                senderFilter.remove(1);
+            }
+
+            // Populate Sender Filter
+            senders.forEach(sender => {
+                const option = document.createElement('option');
+                option.value = sender;
+                option.textContent = sender;
+                senderFilter.appendChild(option);
+            });
+        }
+
+        // Fetch Messages and Tree Data
+        async function fetchData() {
+            try {
+                console.log('Fetching data...');
+                
+                // Fetch messages and tree data from our API
+                const response = await fetch('https://localhost:53000/api/messages');
+                const data = await response.json();
+                
+                console.log('Data received:', data);
+                
+                // Set messages
+                messages = data.messages;
+                
+                // Set tree data
+                treeData = data.treeData;
+                
+                // Extract unique senders
+                senders = new Set(messages.map(m => m.sender));
+
+                // Render tree
+                renderTree();
+
+                // Populate filters
+                populateFilters();
+
+                // Render initial messages
+                renderMessages();
+            } catch (error) {
+                console.error('Error fetching data:', error);
+                messageContainer.innerHTML = `
+                    <div style="padding: 20px; color: red;">
+                        Error loading data. Please check the console for details.
+                    </div>
+                `;
+            }
+        }
+
+        // Add Event Listeners for Filtering
+        senderFilter.addEventListener('change', renderMessages);
+        statusFilter.addEventListener('change', renderMessages);
+
+        // Initial Data Fetch
+        document.addEventListener('DOMContentLoaded', () => {
+            console.log('DOM loaded, initializing app...');
+            fetchData();
+        });
+
+        microsoftTeams.appInitialization.notifySuccess();
+    </script>
+</body>
+</html>
